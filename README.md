@@ -1,4 +1,3 @@
-This is the more accurate version:
 # drafty
 
 drafty is a lightweight, snapshot-based version control tool written in Go.
