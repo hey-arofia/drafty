@@ -7,12 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
-const diffUsage = "Usage: drafty diff [file]"
+const diffUsage = "Usage: drafty diff [file] | drafty diff <id> | drafty diff <id1> <id2>"
 const binarySniffBytes = 512
 const maxDiffCells = 4000000
+
+const (
+	colorRed   = "\033[31m"
+	colorGreen = "\033[32m"
+	colorReset = "\033[0m"
+)
 
 type lineChange struct {
 	sign   byte
@@ -23,12 +30,18 @@ type lineChange struct {
 type fileChange struct {
 	path string
 	kind string
-	old  FileEntry
+}
+
+type diffEndpoint struct {
+	snapshot int
+	hashes   map[string]fileHash
+	files    map[string]FileEntry
 }
 
 func runDiff(args []string) int {
-	if len(args) > 1 {
-		fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", args[1])
+	noColor, positional, err := parseDiffArgs(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		fmt.Println(diffUsage)
 		return 1
 	}
@@ -39,37 +52,188 @@ func runDiff(args []string) int {
 		return 1
 	}
 
-	if cfg.LatestID == 0 {
+	color := !noColor && colorAllowed()
+
+	if len(positional) == 2 {
+		return runSnapshotPairDiff(positional[0], positional[1], cfg, color)
+	}
+
+	beforeID := cfg.LatestID
+	selected := ""
+	selectedLabel := ""
+
+	if len(positional) == 1 {
+		if id, ok := parseSnapshotID(positional[0]); ok {
+			beforeID = id
+		} else {
+			selectedLabel = filepath.ToSlash(filepath.Clean(positional[0]))
+			selected = pathKey(selectedLabel)
+		}
+	}
+
+	if beforeID == 0 {
 		fmt.Println("No snapshots yet. Run drafty snap -m \"message\" to create one.")
 		return 0
 	}
 
-	manifest, err := loadSnapshotManifest(cfg.LatestID)
+	if !snapshotManifestExists(beforeID) {
+		fmt.Fprintf(os.Stderr, "Snapshot #%d does not exist (latest is #%d)\n", beforeID, cfg.LatestID)
+		return 1
+	}
+
+	before, err := snapshotEndpoint(beforeID)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "drafty diff failed: %v\n", err)
 		return 1
 	}
 
-	current, err := hashWorkingTree()
+	after, err := workingEndpoint()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "drafty diff failed: %v\n", err)
 		return 1
 	}
 
-	added, modified, deleted := diffTrees(manifestHashes(manifest), current)
-	changes := collectChanges(manifest, added, modified, deleted)
+	return showDiff(before, after, selected, selectedLabel, color)
+}
 
-	selected := ""
-	if len(args) == 1 {
-		selected = pathKey(filepath.ToSlash(filepath.Clean(args[0])))
+func runSnapshotPairDiff(first, second string, cfg Config, color bool) int {
+	firstID, ok := parseSnapshotID(first)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "invalid snapshot id %q: it must be a whole number\n", first)
+		fmt.Println(diffUsage)
+		return 1
 	}
+
+	secondID, ok := parseSnapshotID(second)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "invalid snapshot id %q: it must be a whole number\n", second)
+		fmt.Println(diffUsage)
+		return 1
+	}
+
+	for _, id := range []int{firstID, secondID} {
+		if !snapshotManifestExists(id) {
+			fmt.Fprintf(os.Stderr, "Snapshot #%d does not exist (latest is #%d)\n", id, cfg.LatestID)
+			return 1
+		}
+	}
+
+	before, err := snapshotEndpoint(firstID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "drafty diff failed: %v\n", err)
+		return 1
+	}
+
+	after, err := snapshotEndpoint(secondID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "drafty diff failed: %v\n", err)
+		return 1
+	}
+
+	return showDiff(before, after, "", "", color)
+}
+
+func parseDiffArgs(args []string) (bool, []string, error) {
+	noColor := false
+	positional := make([]string, 0, len(args))
+
+	for _, arg := range args {
+		switch arg {
+		case "--no-color", "--no-colour":
+			noColor = true
+		case "--color", "--colour":
+			noColor = false
+		case "--":
+			continue
+		default:
+			if strings.HasPrefix(arg, "-") && arg != "-" {
+				return false, nil, fmt.Errorf("unknown option: %s", arg)
+			}
+			positional = append(positional, arg)
+		}
+	}
+
+	if len(positional) > 2 {
+		return false, nil, fmt.Errorf("unexpected argument: %s", positional[2])
+	}
+
+	return noColor, positional, nil
+}
+
+func parseSnapshotID(arg string) (int, bool) {
+	id, err := strconv.Atoi(arg)
+	if err != nil || id < 1 {
+		return 0, false
+	}
+	return id, true
+}
+
+func workingEndpoint() (diffEndpoint, error) {
+	hashes, err := hashWorkingTree()
+	if err != nil {
+		return diffEndpoint{}, err
+	}
+
+	files := make(map[string]FileEntry, len(hashes))
+	for key, entry := range hashes {
+		files[key] = FileEntry{Path: entry.path, Hash: entry.hash}
+	}
+
+	return diffEndpoint{hashes: hashes, files: files}, nil
+}
+
+func snapshotEndpoint(id int) (diffEndpoint, error) {
+	manifest, err := loadSnapshotManifest(id)
+	if err != nil {
+		return diffEndpoint{}, fmt.Errorf("snapshot #%d not found", id)
+	}
+
+	files := make(map[string]FileEntry, len(manifest.Files))
+	for _, file := range manifest.Files {
+		files[pathKey(file.Path)] = file
+	}
+
+	return diffEndpoint{
+		snapshot: id,
+		hashes:   manifestHashes(manifest),
+		files:    files,
+	}, nil
+}
+
+func (endpoint diffEndpoint) describe() string {
+	if endpoint.snapshot > 0 {
+		return fmt.Sprintf("snapshot #%d", endpoint.snapshot)
+	}
+	return "working tree"
+}
+
+func (endpoint diffEndpoint) read(key string) ([]byte, error) {
+	file, ok := endpoint.files[key]
+	if !ok {
+		return nil, nil
+	}
+
+	if endpoint.snapshot > 0 {
+		data, err := os.ReadFile(objectPath(file.Hash))
+		if err != nil {
+			return nil, fmt.Errorf("missing object for %s: %w", file.Path, err)
+		}
+		return data, nil
+	}
+
+	return os.ReadFile(filepath.FromSlash(file.Path))
+}
+
+func showDiff(before, after diffEndpoint, selected, selectedLabel string, color bool) int {
+	added, modified, deleted := diffTrees(before.hashes, after.hashes)
+	changes := collectChanges(added, modified, deleted)
 
 	shown := 0
 	for _, change := range changes {
 		if selected != "" && pathKey(change.path) != selected {
 			continue
 		}
-		if err := printFileDiff(change, cfg.LatestID); err != nil {
+		if err := printFileDiff(change, before, after, color); err != nil {
 			fmt.Fprintf(os.Stderr, "drafty diff failed: %v\n", err)
 			return 1
 		}
@@ -81,34 +245,29 @@ func runDiff(args []string) int {
 	}
 
 	if selected == "" {
-		fmt.Printf("No changes since snapshot #%d.\n", cfg.LatestID)
+		fmt.Printf("No changes between %s and %s.\n", before.describe(), after.describe())
 		return 0
 	}
 
-	if !pathTracked(manifest, current, selected) {
-		fmt.Fprintf(os.Stderr, "%s is not tracked (not in the working tree or snapshot #%d)\n", args[0], cfg.LatestID)
+	if !pathTracked(before, after, selected) {
+		fmt.Fprintf(os.Stderr, "%s is not tracked in %s or %s\n", selectedLabel, before.describe(), after.describe())
 		return 1
 	}
 
-	fmt.Printf("No changes to %s since snapshot #%d.\n", filepath.ToSlash(filepath.Clean(args[0])), cfg.LatestID)
+	fmt.Printf("No changes to %s between %s and %s.\n", selectedLabel, before.describe(), after.describe())
 	return 0
 }
 
-func collectChanges(manifest Snapshot, added, modified, deleted []string) []fileChange {
-	oldByKey := make(map[string]FileEntry, len(manifest.Files))
-	for _, file := range manifest.Files {
-		oldByKey[pathKey(file.Path)] = file
-	}
-
+func collectChanges(added, modified, deleted []string) []fileChange {
 	changes := make([]fileChange, 0, len(added)+len(modified)+len(deleted))
 	for _, path := range added {
 		changes = append(changes, fileChange{path: path, kind: "added"})
 	}
 	for _, path := range modified {
-		changes = append(changes, fileChange{path: path, kind: "modified", old: oldByKey[pathKey(path)]})
+		changes = append(changes, fileChange{path: path, kind: "modified"})
 	}
 	for _, path := range deleted {
-		changes = append(changes, fileChange{path: path, kind: "deleted", old: oldByKey[pathKey(path)]})
+		changes = append(changes, fileChange{path: path, kind: "deleted"})
 	}
 
 	sort.Slice(changes, func(i, j int) bool {
@@ -117,29 +276,27 @@ func collectChanges(manifest Snapshot, added, modified, deleted []string) []file
 	return changes
 }
 
-func pathTracked(manifest Snapshot, current map[string]fileHash, key string) bool {
-	if _, ok := current[key]; ok {
+func pathTracked(before, after diffEndpoint, key string) bool {
+	if _, ok := before.hashes[key]; ok {
 		return true
 	}
-	for _, file := range manifest.Files {
-		if pathKey(file.Path) == key {
-			return true
-		}
-	}
-	return false
+	_, ok := after.hashes[key]
+	return ok
 }
 
-func printFileDiff(change fileChange, snapshotID int) error {
-	oldData, err := oldFileData(change)
+func printFileDiff(change fileChange, before, after diffEndpoint, color bool) error {
+	key := pathKey(change.path)
+
+	oldData, err := before.read(key)
 	if err != nil {
 		return err
 	}
-	newData, err := newFileData(change)
+	newData, err := after.read(key)
 	if err != nil {
 		return err
 	}
 
-	printDiffHeader(change, snapshotID)
+	printDiffHeader(change, before, after)
 
 	if isBinary(oldData) || isBinary(newData) {
 		fmt.Printf("Binary file %s %s\n", change.path, change.kind)
@@ -156,39 +313,46 @@ func printFileDiff(change fileChange, snapshotID int) error {
 		return nil
 	}
 
-	for _, change := range changes {
-		fmt.Printf("%c %4d  %s\n", change.sign, change.number, change.text)
+	for _, line := range changes {
+		printLineChange(line, color)
 	}
 	return nil
 }
 
-func printDiffHeader(change fileChange, snapshotID int) {
+func printDiffHeader(change fileChange, before, after diffEndpoint) {
 	switch change.kind {
 	case "added":
-		fmt.Printf("diff --drafty %s (new file)\n", change.path)
+		fmt.Printf("diff --drafty %s (new in %s)\n", change.path, after.describe())
 	case "deleted":
-		fmt.Printf("diff --drafty %s (deleted)\n", change.path)
+		fmt.Printf("diff --drafty %s (removed in %s)\n", change.path, after.describe())
 	default:
-		fmt.Printf("diff --drafty %s (snapshot #%d -> working tree)\n", change.path, snapshotID)
+		fmt.Printf("diff --drafty %s (%s -> %s)\n", change.path, before.describe(), after.describe())
 	}
 }
 
-func oldFileData(change fileChange) ([]byte, error) {
-	if change.kind == "added" {
-		return nil, nil
+func printLineChange(line lineChange, color bool) {
+	if !color {
+		fmt.Printf("%c %4d  %s\n", line.sign, line.number, line.text)
+		return
 	}
-	data, err := os.ReadFile(objectPath(change.old.Hash))
+
+	tint := colorRed
+	if line.sign == '+' {
+		tint = colorGreen
+	}
+	fmt.Printf("%s%c %4d  %s%s\n", tint, line.sign, line.number, line.text, colorReset)
+}
+
+func colorAllowed() bool {
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+
+	info, err := os.Stdout.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("missing object for %s: %w", change.path, err)
+		return false
 	}
-	return data, nil
-}
-
-func newFileData(change fileChange) ([]byte, error) {
-	if change.kind == "deleted" {
-		return nil, nil
-	}
-	return os.ReadFile(filepath.FromSlash(change.path))
+	return info.Mode()&os.ModeCharDevice != 0
 }
 
 func isBinary(data []byte) bool {

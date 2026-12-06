@@ -13,7 +13,7 @@ import (
 )
 
 const goUsage = "Usage: drafty go <id>"
-const undoUsage = "Usage: drafty undo [-y|--yes]"
+const undoUsage = "Usage: drafty undo [file] [-y|--yes]"
 
 func runGo(args []string) int {
 	if len(args) == 0 {
@@ -80,15 +80,28 @@ func runGo(args []string) int {
 
 func runUndo(args []string) int {
 	yes := false
+	target := ""
+
 	for _, arg := range args {
-		switch arg {
-		case "-y", "-yes", "--yes":
+		switch {
+		case arg == "-y" || arg == "-yes" || arg == "--yes":
 			yes = true
-		default:
+		case strings.HasPrefix(arg, "-") && arg != "-":
 			fmt.Fprintf(os.Stderr, "unknown option: %s\n", arg)
 			fmt.Println(undoUsage)
 			return 1
+		default:
+			if target != "" {
+				fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", arg)
+				fmt.Println(undoUsage)
+				return 1
+			}
+			target = arg
 		}
+	}
+
+	if target != "" {
+		return undoFile(target, yes)
 	}
 
 	cfg, err := loadConfig()
@@ -124,6 +137,102 @@ func runUndo(args []string) int {
 	}
 
 	fmt.Printf("Restored snapshot #%d, unsaved changes discarded.\n", cfg.LatestID)
+	return 0
+}
+
+func undoFile(target string, yes bool) int {
+	cleaned := filepath.Clean(target)
+	if filepath.IsAbs(cleaned) {
+		fmt.Fprintf(os.Stderr, "%s must be a path relative to the repository root\n", target)
+		return 1
+	}
+
+	rel := filepath.ToSlash(cleaned)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		fmt.Fprintf(os.Stderr, "%s must point to a file inside the repository\n", target)
+		return 1
+	}
+	if neverTracked(rel) {
+		fmt.Fprintf(os.Stderr, "%s is not tracked by drafty\n", rel)
+		return 1
+	}
+
+	cfg, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "drafty undo failed: %v\n", err)
+		return 1
+	}
+
+	if cfg.LatestID == 0 {
+		fmt.Println("No snapshots yet, nothing to undo.")
+		return 0
+	}
+
+	manifest, err := loadSnapshotManifest(cfg.LatestID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "drafty undo failed: %v\n", err)
+		return 1
+	}
+
+	key := pathKey(rel)
+	var entry FileEntry
+	tracked := false
+	for _, file := range manifest.Files {
+		if pathKey(file.Path) == key {
+			entry = file
+			tracked = true
+			break
+		}
+	}
+
+	path := filepath.FromSlash(rel)
+	info, statErr := os.Lstat(path)
+	exists := statErr == nil
+	if exists && info.IsDir() {
+		fmt.Fprintf(os.Stderr, "%s is a directory, not a file\n", rel)
+		return 1
+	}
+
+	if !tracked {
+		if !exists {
+			fmt.Fprintf(os.Stderr, "%s is not tracked in snapshot #%d and does not exist\n", rel, cfg.LatestID)
+			return 1
+		}
+		if !yes && !askYesNo(fmt.Sprintf("Remove %s? It is not in snapshot #%d. (y/N) ", rel, cfg.LatestID)) {
+			fmt.Println("Aborted, no files were changed.")
+			return 1
+		}
+		if err := os.Remove(path); err != nil {
+			fmt.Fprintf(os.Stderr, "drafty undo failed: %v\n", err)
+			return 1
+		}
+		pruneEmptyDirs(".")
+		fmt.Printf("Removed %s, it was not in snapshot #%d.\n", rel, cfg.LatestID)
+		return 0
+	}
+
+	if exists {
+		hash, err := hashFile(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "drafty undo failed: %v\n", err)
+			return 1
+		}
+		if hash == entry.Hash {
+			fmt.Printf("No changes to undo for %s.\n", rel)
+			return 0
+		}
+		if !yes && !askYesNo(fmt.Sprintf("Discard unsaved changes to %s? (y/N) ", rel)) {
+			fmt.Println("Aborted, no files were changed.")
+			return 1
+		}
+	}
+
+	if err := restoreFile(entry); err != nil {
+		fmt.Fprintf(os.Stderr, "drafty undo failed: %v\n", err)
+		return 1
+	}
+
+	fmt.Printf("Restored %s from snapshot #%d.\n", rel, cfg.LatestID)
 	return 0
 }
 
