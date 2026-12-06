@@ -16,6 +16,7 @@ It tracks local files, stores file content by SHA-256 hash, and compares the wor
 - Creates an automatic safety snapshot before restoring dirty tracked files.
 - Supports ignore patterns through `.drafty/.draftignore`.
 - Builds native binaries for Windows, macOS, and Linux.
+- Finds repositories initialized in parent directories.
 
 ## Requirements
 
@@ -35,6 +36,12 @@ On Windows, the output executable is `drafty.exe`.
 
 Move the executable to a directory in your system `PATH` to invoke it from other directories.
 
+To build all supported platform archives and a `checksums.txt` file:
+
+```powershell
+.\build.ps1
+```
+
 ### Prebuilt Archives
 
 The distribution directory contains platform-specific archives (found in releases):
@@ -43,6 +50,8 @@ The distribution directory contains platform-specific archives (found in release
 - macOS (Apple Silicon): `dist/drafty-macos-arm64.tar.gz`
 - macOS (Intel): `dist/drafty-macos-amd64.tar.gz`
 - Linux (x64): `dist/drafty-linux-amd64.tar.gz`
+
+SHA-256 checksums for these archives are in `dist/checksums.txt`.
 
 Extract the executable for your platform and place it in your `PATH`.
 
@@ -79,7 +88,12 @@ View differences against the latest snapshot:
 ```bash
 drafty diff
 drafty diff main.go
+drafty diff 1
+drafty diff 1 3
+drafty diff --no-color
 ```
+
+With no arguments, `diff` compares the latest snapshot to the working tree. It can also compare that snapshot or another snapshot to the working tree, compare two snapshots, or limit output to one file. Text files are shown as line changes, binary files are identified without dumping content, and terminal output is colored unless `--no-color` is used or color is unavailable.
 
 View snapshot history:
 
@@ -95,6 +109,28 @@ drafty go 1
 
 When tracked files are dirty, `drafty go` creates a forced safety snapshot named `auto: before drafty go #<id>` before restoring the requested snapshot.
 
+Undo unsaved changes:
+
+```bash
+drafty undo
+drafty undo -y
+drafty undo main.go
+drafty undo main.go -y
+```
+
+`undo` restores the latest snapshot and asks for confirmation. With a file argument, it restores or removes only that file. Use `-y` to skip confirmation.
+
+Manage or amend snapshots:
+
+```bash
+drafty amend -m "updated message"
+drafty drop 2
+drafty drop 2 -y
+drafty gc
+```
+
+Amend updates only the latest snapshot. Drop asks for confirmation unless `-y` is supplied and updates the latest snapshot ID if the dropped snapshot was latest. Garbage collection removes object blobs that are no longer referenced by any snapshot.
+
 ## Commands
 
 | Command | Description |
@@ -104,10 +140,14 @@ When tracked files are dirty, `drafty go` creates a forced safety snapshot named
 | `drafty snap -m "msg" --force` | Create a snapshot even when no tracked files changed. |
 | `drafty status` | List added, modified, and deleted files relative to the latest snapshot. |
 | `drafty diff [file]` | Compare the working tree with the latest snapshot, optionally for one file. |
+| `drafty diff <id>` | Compare snapshot `<id>` with the working tree. |
+| `drafty diff <id1> <id2>` | Compare two snapshots directly. |
+| `drafty diff --no-color [file or id...]` | Disable colored diff output. |
 | `drafty log` | Print snapshot history in reverse chronological order. |
 | `drafty go <id>` | Restore a snapshot and save dirty tracked files in an automatic safety snapshot first. |
 | `drafty undo` | Discard unsaved changes and restore the latest snapshot after confirmation. |
 | `drafty undo -y` | Restore the latest snapshot without confirmation. |
+| `drafty undo [file] [-y]` | Restore or remove one file relative to the latest snapshot. |
 | `drafty amend -m "msg"` | Replace the message of the latest snapshot. |
 | `drafty drop <id>` | Remove a snapshot after confirmation. |
 | `drafty drop <id> -y` | Remove a snapshot without confirmation. |
