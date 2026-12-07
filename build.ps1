@@ -46,16 +46,21 @@ function Set-TarExecutableMode {
 
 $projectRoot = $PSScriptRoot
 $distDir = Join-Path $projectRoot "dist"
-$stageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("drafty-build-" + [guid]::NewGuid().ToString("N"))
 $tarExe = Join-Path $env:SystemRoot "System32\tar.exe"
 $previousGOOS = $env:GOOS
 $previousGOARCH = $env:GOARCH
+$previousCGO_ENABLED = $env:CGO_ENABLED
 
 $targets = @(
-    [pscustomobject]@{ GOOS = "windows"; GOARCH = "amd64"; Binary = "drafty-windows-amd64.exe"; Archive = "drafty-windows-amd64.zip" },
-    [pscustomobject]@{ GOOS = "darwin";  GOARCH = "arm64"; Binary = "drafty-macos-arm64";       Archive = "drafty-macos-arm64.tar.gz" },
-    [pscustomobject]@{ GOOS = "darwin";  GOARCH = "amd64"; Binary = "drafty-macos-amd64";       Archive = "drafty-macos-amd64.tar.gz" },
-    [pscustomobject]@{ GOOS = "linux";   GOARCH = "amd64"; Binary = "drafty-linux-amd64";       Archive = "drafty-linux-amd64.tar.gz" }
+    [pscustomobject]@{ GOOS = "windows"; GOARCH = "amd64"; Platform = "windows-amd64"; BinaryExtension = ".exe"; ArchiveExtension = ".zip" },
+    [pscustomobject]@{ GOOS = "darwin";  GOARCH = "arm64"; Platform = "macos-arm64";   BinaryExtension = "";     ArchiveExtension = ".tar.gz" },
+    [pscustomobject]@{ GOOS = "darwin";  GOARCH = "amd64"; Platform = "macos-amd64";   BinaryExtension = "";     ArchiveExtension = ".tar.gz" },
+    [pscustomobject]@{ GOOS = "linux";   GOARCH = "amd64"; Platform = "linux-amd64";   BinaryExtension = "";     ArchiveExtension = ".tar.gz" }
+)
+
+$tools = @(
+    [pscustomobject]@{ Name = "drafty"; Package = "./cmd/drafty" },
+    [pscustomobject]@{ Name = "breeze"; Package = "./cmd/breeze" }
 )
 
 if (-not (Test-Path $tarExe)) {
@@ -63,57 +68,73 @@ if (-not (Test-Path $tarExe)) {
 }
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
-New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-
-foreach ($target in $targets) {
-    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir $target.Archive)
-    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir $target.Binary)
-}
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir "checksums.txt")
-
-Push-Location $projectRoot
-try {
+$builds = @()
+foreach ($tool in $tools) {
     foreach ($target in $targets) {
-        $env:GOOS = $target.GOOS
-        $env:GOARCH = $target.GOARCH
-        $binaryPath = Join-Path $stageDir $target.Binary
-        Write-Host ("Building {0}/{1} -> {2}" -f $target.GOOS, $target.GOARCH, $target.Archive)
-        & go build -trimpath -ldflags "-s -w" -o $binaryPath .
-        if ($LASTEXITCODE -ne 0) {
-            throw ("go build failed for {0}/{1}" -f $target.GOOS, $target.GOARCH)
+        $binary = $tool.Name + "-" + $target.Platform + $target.BinaryExtension
+        $archive = $tool.Name + "-" + $target.Platform + $target.ArchiveExtension
+        $builds += [pscustomobject]@{
+            Tool = $tool.Name
+            Package = $tool.Package
+            GOOS = $target.GOOS
+            GOARCH = $target.GOARCH
+            Binary = $binary
+            Archive = $archive
         }
+        Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir $binary)
+        Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir $archive)
     }
 }
-finally {
-    Pop-Location
-    $env:GOOS = $previousGOOS
-    $env:GOARCH = $previousGOARCH
-}
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir "drafty.exe")
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir "breeze.exe")
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $distDir "checksums.txt")
 
+$locationPushed = $false
 try {
-    foreach ($target in $targets) {
-        $binaryPath = Join-Path $stageDir $target.Binary
-        $archivePath = Join-Path $distDir $target.Archive
+    Push-Location $projectRoot
+    $locationPushed = $true
+    foreach ($build in $builds) {
+        $env:GOOS = $build.GOOS
+        $env:GOARCH = $build.GOARCH
+        $env:CGO_ENABLED = "0"
+        $binaryPath = Join-Path $distDir $build.Binary
+        Write-Host ("Building {0} {1}/{2} -> {3}" -f $build.Tool, $build.GOOS, $build.GOARCH, $build.Binary)
+        & go build -trimpath -ldflags "-s -w" -o $binaryPath $build.Package
+        if ($LASTEXITCODE -ne 0) {
+            throw ("go build failed for {0} {1}/{2}" -f $build.Tool, $build.GOOS, $build.GOARCH)
+        }
 
-        if ($target.Archive.EndsWith(".zip")) {
+        if ($build.GOOS -eq "windows") {
+            Copy-Item -Force $binaryPath (Join-Path $distDir ($build.Tool + ".exe"))
+        }
+    }
+
+    Pop-Location
+    $locationPushed = $false
+
+    foreach ($build in $builds) {
+        $binaryPath = Join-Path $distDir $build.Binary
+        $archivePath = Join-Path $distDir $build.Archive
+
+        if ($build.Archive.EndsWith(".zip")) {
             Compress-Archive -Path $binaryPath -DestinationPath $archivePath -Force
         }
         else {
-            & $tarExe -czf $archivePath -C $stageDir $target.Binary
+            & $tarExe -czf $archivePath -C $distDir $build.Binary
             if ($LASTEXITCODE -ne 0) {
-                throw ("tar failed for {0}" -f $target.Archive)
+                throw ("tar failed for {0}" -f $build.Archive)
             }
             Set-TarExecutableMode -ArchivePath $archivePath
         }
 
         $sizeKB = [math]::Round((Get-Item $archivePath).Length / 1KB, 1)
-        Write-Host ("  Packed {0} ({1} KB)" -f $target.Archive, $sizeKB)
+        Write-Host ("  Packed {0} ({1} KB)" -f $build.Archive, $sizeKB)
     }
 
-    $lines = foreach ($target in $targets) {
-        $archivePath = Join-Path $distDir $target.Archive
+    $lines = foreach ($build in $builds) {
+        $archivePath = Join-Path $distDir $build.Archive
         $hash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-        "{0}  {1}" -f $hash, $target.Archive
+        "{0}  {1}" -f $hash, $build.Archive
     }
 
     $checksumPath = Join-Path $distDir "checksums.txt"
@@ -122,5 +143,10 @@ try {
     Write-Host ("Wrote {0}" -f $checksumPath)
 }
 finally {
-    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stageDir
+    if ($locationPushed) {
+        Pop-Location
+    }
+    $env:GOOS = $previousGOOS
+    $env:GOARCH = $previousGOARCH
+    $env:CGO_ENABLED = $previousCGO_ENABLED
 }

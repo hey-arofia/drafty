@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"reflect"
@@ -6,10 +6,25 @@ import (
 	"testing"
 )
 
+func TestDraftyDefaultsIgnoreBreezeMasterKey(t *testing.T) {
+	newSandbox(t)
+	if code := RunInit(); code != 0 {
+		t.Fatalf("drafty init exited with code %d", code)
+	}
+
+	patterns, err := loadIgnorePatterns(".")
+	if err != nil {
+		t.Fatalf("loading default ignore patterns: %v", err)
+	}
+	if !matchesIgnore(".breeze.key", false, patterns) {
+		t.Fatal("default ignore patterns do not exclude .breeze.key")
+	}
+}
+
 func TestLoadIgnorePatternsKeepsNegations(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, ".drafty/.draftignore", "*.log\n!important.log\n\n# comment\nnode_modules/\n")
@@ -102,7 +117,7 @@ func TestMatchesIgnoreNegations(t *testing.T) {
 func TestScanWorkspaceHonorsNegations(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, ".drafty/.draftignore", "*.log\n!important.log\n!docs/keep.log\nnode_modules/\n!node_modules/keep.js\n")
@@ -128,7 +143,7 @@ func TestScanWorkspaceHonorsNegations(t *testing.T) {
 func TestScanWorkspaceAllowsDirectoryNegation(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, ".drafty/.draftignore", "node_modules/\n!node_modules/\n")
@@ -149,7 +164,7 @@ func TestScanWorkspaceAllowsDirectoryNegation(t *testing.T) {
 func TestSelectiveSnapshotAllowsNegatedFiles(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, ".drafty/.draftignore", "*.log\n!important.log\n")

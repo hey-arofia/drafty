@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"archive/tar"
@@ -127,7 +127,7 @@ func TestRunUpdateCheckWithMockServer(t *testing.T) {
 		tag      string
 		wantText string
 	}{
-		{name: "up to date", tag: version, wantText: "up to date"},
+		{name: "up to date", tag: Version, wantText: "up to date"},
 		{name: "update available", tag: "v99.0.0", wantText: "Update available: v99.0.0"},
 	}
 
@@ -154,7 +154,7 @@ func TestRunUpdateCheckWithMockServer(t *testing.T) {
 			})
 
 			code, out := captureOutput(t, func() int {
-				return runUpdate([]string{"--check"})
+				return RunUpdate([]string{"--check"})
 			})
 			if code != 0 {
 				t.Fatalf("runUpdate --check exited with code %d: %s", code, out)

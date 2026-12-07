@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"archive/tar"
@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	Version           = "v1.2.0"
 	updateRepo        = "hey-arofia/drafty"
 	updateUserAgent   = "drafty"
 	checksumAssetName = "checksums.txt"
@@ -39,7 +40,7 @@ type releaseInfo struct {
 	Assets  []releaseAsset `json:"assets"`
 }
 
-func runUpdate(args []string) int {
+func RunUpdate(args []string) int {
 	checkOnly := false
 	for _, arg := range args {
 		switch arg {
@@ -65,13 +66,13 @@ func runUpdate(args []string) int {
 		return 1
 	}
 
-	if !isNewerVersion(release.TagName, version) {
-		fmt.Printf("drafty %s is up to date.\n", version)
+	if !isNewerVersion(release.TagName, Version) {
+		fmt.Printf("drafty %s is up to date.\n", Version)
 		return 0
 	}
 
 	if checkOnly {
-		fmt.Printf("Update available: %s (current %s).\n", release.TagName, version)
+		fmt.Printf("Update available: %s (current %s).\n", release.TagName, Version)
 		return 0
 	}
 
@@ -420,7 +421,7 @@ func replaceExecutableUnix(exe string, data []byte) error {
 	return nil
 }
 
-func cleanupOldBinary() {
+func CleanupOldBinary() {
 	if runtime.GOOS != "windows" {
 		return
 	}

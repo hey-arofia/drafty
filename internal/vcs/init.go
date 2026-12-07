@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 )
 
 const draftyIgnoreDefaults = `.drafty/
+.breeze.key
 .git/
 *.exe
 Thumbs.db
@@ -27,8 +28,8 @@ Desktop.ini
 node_modules/
 `
 
-func runInit() int {
-	if root, err := findRepoRoot(); err == nil {
+func RunInit() int {
+	if root, err := FindRepoRoot(); err == nil {
 		fmt.Printf("drafty repository already exists at %s, nothing to do.\n", root)
 		return 0
 	}

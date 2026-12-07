@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 func TestSelectiveSnapshotMergesLatestManifest(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 
@@ -20,7 +20,7 @@ func TestSelectiveSnapshotMergesLatestManifest(t *testing.T) {
 	writeTestFile(t, "other.txt", "other1\n")
 
 	code, out := captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{"-m", "base"})
+		return RunRepoCommand("snap", []string{"-m", "base"})
 	})
 	if code != 0 {
 		t.Fatalf("initial snapshot exited with code %d: %s", code, out)
@@ -40,7 +40,7 @@ func TestSelectiveSnapshotMergesLatestManifest(t *testing.T) {
 	}
 
 	code, out = captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{"main.go", "docs/", "-m", "partial"})
+		return RunRepoCommand("snap", []string{"main.go", "docs/", "-m", "partial"})
 	})
 	if code != 0 {
 		t.Fatalf("selective snapshot exited with code %d: %s", code, out)
@@ -72,7 +72,7 @@ func TestSelectiveSnapshotMergesLatestManifest(t *testing.T) {
 func TestSelectiveSnapshotFirstCommitAndDeletion(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 
@@ -80,7 +80,7 @@ func TestSelectiveSnapshotFirstCommitAndDeletion(t *testing.T) {
 	writeTestFile(t, "b.txt", "b\n")
 
 	code, out := captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{"-m", "first", "a.txt"})
+		return RunRepoCommand("snap", []string{"-m", "first", "a.txt"})
 	})
 	if code != 0 {
 		t.Fatalf("first selective snapshot exited with code %d: %s", code, out)
@@ -90,7 +90,7 @@ func TestSelectiveSnapshotFirstCommitAndDeletion(t *testing.T) {
 	}
 
 	code, out = captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{"b.txt", "-m", "second"})
+		return RunRepoCommand("snap", []string{"b.txt", "-m", "second"})
 	})
 	if code != 0 {
 		t.Fatalf("second selective snapshot exited with code %d: %s", code, out)
@@ -107,7 +107,7 @@ func TestSelectiveSnapshotFirstCommitAndDeletion(t *testing.T) {
 		t.Fatalf("removing a.txt: %v", err)
 	}
 	code, out = captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{"-m", "third", "a.txt"})
+		return RunRepoCommand("snap", []string{"-m", "third", "a.txt"})
 	})
 	if code != 0 {
 		t.Fatalf("deletion snapshot exited with code %d: %s", code, out)
@@ -121,7 +121,7 @@ func TestSelectiveSnapshotFirstCommitAndDeletion(t *testing.T) {
 func TestSelectiveSnapshotRejectsInvalidPaths(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, "tracked.txt", "tracked\n")
@@ -165,7 +165,7 @@ func TestSelectiveSnapshotRejectsInvalidPaths(t *testing.T) {
 func TestSelectiveSnapshotRemovesDeletedDirectory(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, "docs/a.txt", "a\n")
@@ -191,7 +191,7 @@ func TestSelectiveSnapshotRemovesDeletedDirectory(t *testing.T) {
 func TestSelectiveSnapshotAcceptsAbsolutePathInsideRepo(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, "a.txt", "a\n")
@@ -202,7 +202,7 @@ func TestSelectiveSnapshotAcceptsAbsolutePathInsideRepo(t *testing.T) {
 		t.Fatalf("reading working directory: %v", err)
 	}
 	code, out := captureOutput(t, func() int {
-		return runRepoCommand("snap", []string{filepath.Join(root, "a.txt"), "-m", "absolute"})
+		return RunRepoCommand("snap", []string{filepath.Join(root, "a.txt"), "-m", "absolute"})
 	})
 	if code != 0 {
 		t.Fatalf("absolute path snapshot exited with code %d: %s", code, out)
@@ -217,7 +217,7 @@ func TestSelectiveSnapshotAcceptsAbsolutePathInsideRepo(t *testing.T) {
 func TestSelectiveSnapshotRequiresChangesUnlessForced(t *testing.T) {
 	newSandbox(t)
 
-	if code := runInit(); code != 0 {
+	if code := RunInit(); code != 0 {
 		t.Fatalf("drafty init exited with code %d", code)
 	}
 	writeTestFile(t, "a.txt", "a\n")

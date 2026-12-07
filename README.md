@@ -1,4 +1,6 @@
-<h1 align="center">drafty</h1>
+<h1 align="center">Drafty</h1>
+
+<p align="center"><a href="#drafty-version-control">Drafty Version Control</a> | <a href="#breeze-for-drafty">Breeze For Drafty</a></p>
 
 <p align="center">
   <a href="https://github.com/hey-arofia/drafty/releases"><img src="https://img.shields.io/github/v/release/hey-arofia/drafty?style=for-the-badge" alt="Latest release"></a>
@@ -6,6 +8,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/hey-arofia/drafty?style=for-the-badge" alt="License"></a>
   <a href="https://github.com/hey-arofia/drafty/releases"><img src="https://img.shields.io/github/downloads/hey-arofia/drafty/total?style=for-the-badge" alt="Total downloads"></a>
 </p>
+
+## Drafty Version Control
 
 drafty is a lightweight, snapshot-based version control tool written in Go.
 
@@ -38,14 +42,15 @@ Building drafty from source requires a Go toolchain compatible with the version 
 From the project root:
 
 ```bash
-go build -o drafty .
+go build -o drafty.exe ./cmd/drafty
+go build -o breeze.exe ./cmd/breeze
 ```
 
-On Windows, the output executable is `drafty.exe`.
+This builds the `drafty` and `breeze` CLI binaries. On macOS or Linux, omit the `.exe` extension.
 
 Move the executable to a directory in your system `PATH` to invoke it from other directories.
 
-To build all supported platform archives and a `checksums.txt` file:
+To build raw binaries and archives for both CLIs on all supported platforms, plus a `checksums.txt` file:
 
 ```powershell
 .\build.ps1
@@ -55,10 +60,10 @@ To build all supported platform archives and a `checksums.txt` file:
 
 The distribution directory contains platform-specific archives (found in releases):
 
-- Windows (x64): `drafty-windows-amd64.zip`
-- macOS (Apple Silicon): `drafty-macos-arm64.tar.gz`
-- macOS (Intel): `drafty-macos-amd64.tar.gz`
-- Linux (x64): `drafty-linux-amd64.tar.gz`
+- Windows (x64): `drafty-windows-amd64.zip`, `breeze-windows-amd64.zip`
+- macOS (Apple Silicon): `drafty-macos-arm64.tar.gz`, `breeze-macos-arm64.tar.gz`
+- macOS (Intel): `drafty-macos-amd64.tar.gz`, `breeze-macos-amd64.tar.gz`
+- Linux (x64): `drafty-linux-amd64.tar.gz`, `breeze-linux-amd64.tar.gz`
 
 SHA-256 checksums for these archives are in `dist/checksums.txt`.
 
@@ -183,6 +188,68 @@ drafty update --check
 | `drafty update` | Download, verify, and install the latest release. |
 | `drafty update --check` | Report whether a newer release is available without downloading it. |
 | `drafty version` | Print the installed drafty version. |
+
+## Breeze For Drafty
+
+Breeze manages typed environment values, validates them before launch, encrypts schema-marked secrets, and injects decrypted values into child processes without writing plaintext to disk. Its configuration and commands work nearly identically with Git, Drafty, and other version control tools.
+
+When Git is available, Breeze automatically layers `.breeze.<branch>` over `.breeze`; slashes in branch names become hyphens in the override filename. Set `BREEZE_WORKSPACE` to select an explicit workspace; it takes precedence over the current Git branch and also provides workspace overrides in Drafty-only or non-Git projects.
+
+Initialize a `.breeze` file and its schema, list configured keys with their values masked, and validate the configuration:
+
+```bash
+breeze init
+breeze list
+breeze check
+```
+
+`.breeze` accepts `KEY = value` lines, `#` comments, inline comments, quoted values, and quoted multiline values. `.breeze.schema` declares types using `KEY: type`; declarations are required unless marked optional with `?`. Defaults use `= value`. Supported types are `string`, `int`, `bool`, `url`, and `secret`. Enum values are quoted and separated with `|`. For example:
+
+```text
+APP_ENV = development
+API_TOKEN = "keep this value private"
+WELCOME = "Hello
+from Breeze"
+```
+
+```text
+APP_ENV: string
+PORT?: int = 8080
+ENABLED: bool = true
+DATABASE_URL: url
+API_TOKEN: secret
+NODE_ENV: "dev" | "staging" | "prod" = "dev"
+```
+
+`breeze check` validates the merged base and workspace configuration, accepts defaults for missing declarations without changing `.breeze`, and reports missing required keys, invalid values, and keys not declared in the schema.
+
+Generate a local AES-256 master key, encrypt only values declared as `secret`, and decrypt them when needed:
+
+```bash
+breeze keygen
+breeze encrypt
+breeze decrypt
+```
+
+`.breeze.key` is added to `.gitignore` and, when present, `.drafty/.draftignore`. Keep a secure backup of this key; encrypted values cannot be recovered without it. Set `BREEZE_MASTER_KEY` to a 64-character hexadecimal or base64-encoded 32-byte key to use an externally managed key instead of `.breeze.key`.
+
+Run a child application with validated values from `.breeze`:
+
+```bash
+breeze run -- my-app --flag
+```
+
+Encrypted secrets are decrypted in memory and passed through the child process environment; `.breeze` remains unchanged. Existing environment variables take precedence over values in `.breeze`, and `BREEZE_MASTER_KEY` is not passed to the child. Breeze forwards interrupt and termination signals and returns the child exit status.
+
+Check configurations for plaintext secrets before saving them:
+
+```bash
+breeze scan
+```
+
+In Git repositories, `scan` inspects Breeze configuration files in the staged index and rejects plaintext values declared as `secret`, as well as a `.breeze.key` tracked in the index. Drafty has no staging area and snapshots directly from the working directory, so Breeze scans the workspace's `.breeze` files and verifies that `.breeze.key` is excluded by `.drafty/.draftignore`. This repository-root detection and automatic Drafty ignore integration make Breeze safer to use with Drafty while keeping its normal configuration workflow compatible with other version control tools.
+
+Use `breeze --help` for command usage and `breeze --version` to print the Breeze version.
 
 ## Repository Layout
 

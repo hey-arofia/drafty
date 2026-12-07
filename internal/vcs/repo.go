@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"encoding/json"
@@ -37,9 +37,9 @@ const (
 	objectsIn   = "objects"
 )
 
-var errNoRepo = errors.New("no drafty repository found in this or any parent folder, run drafty init first")
+var ErrNoRepo = errors.New("no drafty repository found in this or any parent folder, run drafty init first")
 
-func findRepoRoot() (string, error) {
+func FindRepoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -53,14 +53,14 @@ func findRepoRoot() (string, error) {
 
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errNoRepo
+			return "", ErrNoRepo
 		}
 		dir = parent
 	}
 }
 
-func enterRepo() error {
-	root, err := findRepoRoot()
+func EnterRepo() error {
+	root, err := FindRepoRoot()
 	if err != nil {
 		return err
 	}
@@ -229,6 +229,21 @@ func loadIgnorePatterns(rootDir string) ([]string, error) {
 		patterns = append(patterns, line)
 	}
 	return patterns, nil
+}
+
+func IsIgnoredPath(rootDir, relPath string) (bool, error) {
+	if filepath.IsAbs(relPath) {
+		return false, fmt.Errorf("path must be relative to repository root")
+	}
+	cleanPath := filepath.Clean(relPath)
+	if cleanPath == ".." || strings.HasPrefix(cleanPath, ".."+string(filepath.Separator)) {
+		return false, fmt.Errorf("path must be inside repository root")
+	}
+	patterns, err := loadIgnorePatterns(rootDir)
+	if err != nil {
+		return false, fmt.Errorf("loading drafty ignore rules: %w", err)
+	}
+	return matchesIgnore(cleanPath, false, patterns), nil
 }
 
 func pathKey(rel string) string {
