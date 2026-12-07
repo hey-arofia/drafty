@@ -1,5 +1,10 @@
 # drafty
 
+[![Latest release](https://img.shields.io/github/v/release/hey-arofia/drafty)](https://github.com/hey-arofia/drafty/releases)
+[![Go version](https://img.shields.io/github/go-mod/go-version/hey-arofia/drafty)](https://go.dev/)
+[![License](https://img.shields.io/github/license/hey-arofia/drafty)](LICENSE)
+[![Total downloads](https://img.shields.io/github/downloads/hey-arofia/drafty/total)](https://github.com/hey-arofia/drafty/releases)
+
 drafty is a lightweight, snapshot-based version control tool written in Go.
 
 It tracks local files, stores file content by SHA-256 hash, and compares the working directory with JSON snapshot manifests. It does not provide staging areas, branches, or detached HEAD states.
@@ -17,6 +22,7 @@ It tracks local files, stores file content by SHA-256 hash, and compares the wor
 - Supports ignore patterns through `.drafty/.draftignore`.
 - Builds native binaries for Windows, macOS, and Linux.
 - Finds repositories initialized in parent directories.
+- Updates itself from official GitHub releases with SHA-256 verification.
 
 ## Requirements
 
@@ -46,10 +52,10 @@ To build all supported platform archives and a `checksums.txt` file:
 
 The distribution directory contains platform-specific archives (found in releases):
 
-- Windows (x64): `dist/drafty-windows-amd64.zip`
-- macOS (Apple Silicon): `dist/drafty-macos-arm64.tar.gz`
-- macOS (Intel): `dist/drafty-macos-amd64.tar.gz`
-- Linux (x64): `dist/drafty-linux-amd64.tar.gz`
+- Windows (x64): `drafty-windows-amd64.zip`
+- macOS (Apple Silicon): `drafty-macos-arm64.tar.gz`
+- macOS (Intel): `drafty-macos-amd64.tar.gz`
+- Linux (x64): `drafty-linux-amd64.tar.gz`
 
 SHA-256 checksums for these archives are in `dist/checksums.txt`.
 
@@ -131,6 +137,15 @@ drafty gc
 
 Amend updates only the latest snapshot. Drop asks for confirmation unless `-y` is supplied and updates the latest snapshot ID if the dropped snapshot was latest. Garbage collection removes object blobs that are no longer referenced by any snapshot.
 
+Update drafty:
+
+```bash
+drafty update
+drafty update --check
+```
+
+`update` downloads the official archive for your platform from GitHub, verifies its SHA-256 checksum, and replaces the running executable. On Windows, the previous executable is saved as `drafty.exe.old` and removed on the next run. Use `--check` to report whether a newer release is available without downloading it.
+
 ## Commands
 
 | Command | Description |
@@ -152,6 +167,8 @@ Amend updates only the latest snapshot. Drop asks for confirmation unless `-y` i
 | `drafty drop <id>` | Remove a snapshot after confirmation. |
 | `drafty drop <id> -y` | Remove a snapshot without confirmation. |
 | `drafty gc` | Remove unreferenced object blobs. |
+| `drafty update` | Download, verify, and install the latest release. |
+| `drafty update --check` | Report whether a newer release is available without downloading it. |
 | `drafty version` | Print the installed drafty version. |
 
 ## Repository Layout
