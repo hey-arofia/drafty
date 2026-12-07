@@ -2,10 +2,14 @@
 
 <p align="center"><a href="#drafty-version-control">Drafty Version Control</a> | <a href="#breeze-for-drafty">Breeze For Drafty</a></p>
 
+<div align="center">
+
 | Tool | Version | Description |
 | --- | --- | --- |
 | Drafty Version Control | 1.2.0 | Lightweight version control, alternative to Git, |
 | Breeze For Drafty | 1.0.0 | Typed, encrypted environment variable manager |
+
+</div>
 
 <p align="center">
   <a href="https://github.com/hey-arofia/drafty/releases"><img src="https://img.shields.io/github/v/release/hey-arofia/drafty?style=for-the-badge" alt="Latest release"></a>
