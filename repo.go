@@ -223,7 +223,7 @@ func loadIgnorePatterns(rootDir string) ([]string, error) {
 	var patterns []string
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		patterns = append(patterns, line)
@@ -254,23 +254,29 @@ func neverTracked(rel string) bool {
 func matchesIgnore(rel string, isDir bool, patterns []string) bool {
 	rel = filepath.ToSlash(rel)
 	base := path.Base(rel)
+	ignored := false
 
-	for _, pattern := range patterns {
-		dirOnly := strings.HasSuffix(pattern, "/")
-		pattern = strings.TrimSuffix(pattern, "/")
-		if pattern == "" || (dirOnly && !isDir) {
+	for _, rule := range patterns {
+		negated := strings.HasPrefix(rule, "!")
+		if negated {
+			rule = strings.TrimPrefix(rule, "!")
+		}
+
+		dirOnly := strings.HasSuffix(rule, "/")
+		rule = strings.TrimSuffix(rule, "/")
+		if rule == "" || (dirOnly && !isDir) {
 			continue
 		}
 
 		target := base
-		if strings.Contains(pattern, "/") {
+		if strings.Contains(rule, "/") {
 			target = rel
 		}
-		if ok, err := path.Match(pattern, target); err == nil && ok {
-			return true
+		if ok, err := path.Match(rule, target); err == nil && ok {
+			ignored = !negated
 		}
 	}
-	return false
+	return ignored
 }
 
 func scanWorkspace(rootDir string) ([]string, error) {

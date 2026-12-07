@@ -14,6 +14,7 @@ It tracks local files, stores file content by SHA-256 hash, and compares the wor
 ## Features
 
 - Creates snapshots directly from the working directory.
+- Snapshots selected files or folders without touching the rest of the latest manifest.
 - Uses sequential snapshot IDs.
 - Deduplicates file content under `.drafty/objects/`.
 - Stores snapshot metadata and history as JSON.
@@ -21,7 +22,7 @@ It tracks local files, stores file content by SHA-256 hash, and compares the wor
 - Displays text and binary file differences.
 - Restores earlier snapshots.
 - Creates an automatic safety snapshot before restoring dirty tracked files.
-- Supports ignore patterns through `.drafty/.draftignore`.
+- Supports ordered ignore patterns and negations through `.drafty/.draftignore`.
 - Builds native binaries for Windows, macOS, and Linux.
 - Finds repositories initialized in parent directories.
 - Updates itself from official GitHub releases with SHA-256 verification.
@@ -84,6 +85,15 @@ drafty snap -m "initial setup"
 ```
 
 By default, `snap` exits with an error when tracked files have not changed. Use `--force` to save an empty or otherwise unchanged snapshot.
+
+Snapshot only selected files or folders:
+
+```bash
+drafty snap main.go docs/ -m "update docs"
+drafty snap -m "remove old notes" notes.txt
+```
+
+Paths can appear before or after `-m`. A selective snapshot starts from the latest snapshot, updates or removes the specified paths, and leaves everything else at its previous hashes. Paths outside the repository, excluded by `.draftignore`, or missing from both the working tree and the latest snapshot are rejected.
 
 Check working-tree changes:
 
@@ -154,6 +164,7 @@ drafty update --check
 | :--- | :--- |
 | `drafty init` | Initialize `.drafty/` in the repository root. |
 | `drafty snap -m "msg"` | Create a snapshot of tracked files. |
+| `drafty snap [paths...] -m "msg"` | Create a snapshot merged from selected files or folders. |
 | `drafty snap -m "msg" --force` | Create a snapshot even when no tracked files changed. |
 | `drafty status` | List added, modified, and deleted files relative to the latest snapshot. |
 | `drafty diff [file]` | Compare the working tree with the latest snapshot, optionally for one file. |
@@ -196,18 +207,19 @@ drafty update --check
 
 The default `.drafty/.draftignore` contains patterns for build artifacts, temporary files, editor backups, logs, dependencies, and platform metadata. Pattern matching uses Go path matching against file and directory names.
 
-The current ignore parser ignores blank lines, lines beginning with `#`, and lines beginning with `!`. Directory patterns should end with `/`. Common examples include:
+The ignore parser skips blank lines and lines beginning with `#`. Rules are evaluated from top to bottom, and later rules override earlier ones, so a negated rule beginning with `!` can re-include a file matched by an earlier pattern. Directory patterns should end with `/`. Common examples include:
 
 ```text
 .git/
 *.exe
 *.log
+!important.log
 node_modules/
 .DS_Store
 Thumbs.db
 ```
 
-Negated patterns beginning with `!` are not applied.
+Once a directory is ignored, files inside it remain skipped even if a later file-level negation matches. Un-ignore the directory itself with a rule such as `!node_modules/` before re-including nested files.
 
 ## License
 

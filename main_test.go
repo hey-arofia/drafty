@@ -165,7 +165,7 @@ func TestEndToEndSnapshotStatusRestore(t *testing.T) {
 func newSandbox(t *testing.T) {
 	t.Helper()
 
-	dir, err := os.MkdirTemp(".", "drafty-sandbox-")
+	dir, err := os.MkdirTemp("", "drafty-sandbox-")
 	if err != nil {
 		t.Fatalf("creating sandbox: %v", err)
 	}
