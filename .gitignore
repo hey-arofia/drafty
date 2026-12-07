@@ -4,6 +4,15 @@ dist/
 *.zip
 drafty
 drafty-*
+/breeze
+/breeze-*
+
+.breeze.key*
+.breeze-*.tmp
+.breeze
+.breeze.*
+!.breeze.schema
+!.breeze.example
 
 .drafty/
 .draftignore

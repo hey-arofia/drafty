@@ -195,6 +195,8 @@ Breeze manages typed environment values, validates them before launch, encrypts 
 
 When Git is available, Breeze automatically layers `.breeze.<branch>` over `.breeze`; slashes in branch names become hyphens in the override filename. Set `BREEZE_WORKSPACE` to select an explicit workspace; it takes precedence over the current Git branch and also provides workspace overrides in Drafty-only or non-Git projects.
 
+By default, Git ignores `.breeze`, workspace override files, and `.breeze.key`. `.breeze.schema` and `.breeze.example` remain trackable, so share the schema and safe example values without publishing local secrets.
+
 Initialize a `.breeze` file and its schema, list configured keys with their values masked, and validate the configuration:
 
 ```bash
@@ -247,7 +249,7 @@ Check configurations for plaintext secrets before saving them:
 breeze scan
 ```
 
-In Git repositories, `scan` inspects Breeze configuration files in the staged index and rejects plaintext values declared as `secret`, as well as a `.breeze.key` tracked in the index. Drafty has no staging area and snapshots directly from the working directory, so Breeze scans the workspace's `.breeze` files and verifies that `.breeze.key` is excluded by `.drafty/.draftignore`. This repository-root detection and automatic Drafty ignore integration make Breeze safer to use with Drafty while keeping its normal configuration workflow compatible with other version control tools.
+In Git repositories, `scan` inspects staged Breeze configuration files, including files explicitly added despite ignore rules, and rejects plaintext values declared as `secret`, as well as a `.breeze.key` tracked in the index. Drafty has no staging area and snapshots directly from the working directory, so Breeze scans the workspace's `.breeze` files and verifies that `.breeze.key` is excluded by `.drafty/.draftignore`. This repository-root detection and automatic Drafty ignore integration make Breeze safer to use with Drafty while keeping its normal configuration workflow compatible with other version control tools.
 
 Use `breeze --help` for command usage and `breeze --version` to print the Breeze version.
 
