@@ -1,9 +1,11 @@
-# drafty
+<h1 align="center">drafty</h1>
 
-[![Latest release](https://img.shields.io/github/v/release/hey-arofia/drafty)](https://github.com/hey-arofia/drafty/releases)
-[![Go version](https://img.shields.io/github/go-mod/go-version/hey-arofia/drafty)](https://go.dev/)
-[![License](https://img.shields.io/github/license/hey-arofia/drafty)](LICENSE)
-[![Total downloads](https://img.shields.io/github/downloads/hey-arofia/drafty/total)](https://github.com/hey-arofia/drafty/releases)
+<p align="center">
+  <a href="https://github.com/hey-arofia/drafty/releases"><img src="https://img.shields.io/github/v/release/hey-arofia/drafty?style=for-the-badge" alt="Latest release"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/github/go-mod/go-version/hey-arofia/drafty?style=for-the-badge" alt="Go version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/hey-arofia/drafty?style=for-the-badge" alt="License"></a>
+  <a href="https://github.com/hey-arofia/drafty/releases"><img src="https://img.shields.io/github/downloads/hey-arofia/drafty/total?style=for-the-badge" alt="Total downloads"></a>
+</p>
 
 drafty is a lightweight, snapshot-based version control tool written in Go.
 
