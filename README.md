@@ -1,13 +1,13 @@
 <h1 align="center">Drafty</h1>
 
-<p align="center"><a href="#drafty-version-control">Drafty Version Control</a> | <a href="#breeze-for-drafty">Breeze For Drafty</a></p>
+<p align="center"><a href="#drafty-version-control">Drafty Version Control</a> | <a href="#breeze-for-drafty">Breeze Environment Manager</a></p>
 
 <div align="center">
 
 | Tool | Version | Description |
 | --- | --- | --- |
-| Drafty Version Control | 1.3.0 | Lightweight version control, alternative to Git |
-| Breeze For Drafty | 1.1.0 | Typed, encrypted environment variable manager |
+| Drafty Version Control | 1.3.0 | Modern version control, alternative to Git |
+| Breeze Environment Manager | 1.1.0 | Typed, encrypted environment variable manager |
 
 </div>
 
@@ -246,7 +246,7 @@ drafty update --check
 | `drafty update --check` | Report whether a newer release is available without downloading it. |
 | `drafty version` | Print the installed drafty version. |
 
-## Breeze For Drafty
+## Breeze Environment Manager
 
 Breeze manages typed environment values, validates them before launch, encrypts schema-marked secrets, and injects decrypted values into child processes without writing plaintext to disk. Its configuration and commands work nearly identically with Git, Drafty, and other version control tools.
 
