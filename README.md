@@ -6,8 +6,8 @@
 
 | Tool | Version | Description |
 | --- | --- | --- |
-| Drafty Version Control | 1.2.0 | Lightweight version control, alternative to Git, |
-| Breeze For Drafty | 1.0.0 | Typed, encrypted environment variable manager |
+| Drafty Version Control | 1.3.0 | Lightweight version control, alternative to Git |
+| Breeze For Drafty | 1.1.0 | Typed, encrypted environment variable manager |
 
 </div>
 
@@ -22,7 +22,7 @@
 
 drafty is a lightweight, snapshot-based version control tool written in Go.
 
-It tracks local files, stores file content by SHA-256 hash, and compares the working directory with JSON snapshot manifests. It does not provide staging areas, branches, or detached HEAD states.
+It tracks local files, stores file content by SHA-256 hash, and compares the working directory with JSON snapshot manifests. It does not provide staging areas or detached HEAD states.
 
 ## Features
 
@@ -35,6 +35,10 @@ It tracks local files, stores file content by SHA-256 hash, and compares the wor
 - Displays text and binary file differences.
 - Restores earlier snapshots.
 - Creates an automatic safety snapshot before restoring dirty tracked files.
+- Supports lightweight timelines for branching and switching between snapshot histories.
+- Limits and searches snapshot history with `drafty log -n` and `--grep`.
+- Exports snapshots as clean zip archives without `.drafty/` metadata or ignored files.
+- Generates tab-completion scripts for bash, zsh, and PowerShell.
 - Supports ordered ignore patterns and negations through `.drafty/.draftignore`.
 - Builds native binaries for Windows, macOS, and Linux.
 - Finds repositories initialized in parent directories.
@@ -131,7 +135,12 @@ View snapshot history:
 
 ```bash
 drafty log
+drafty log -n 5
+drafty log --grep "auth"
+drafty log --grep "auth" -n 5
 ```
+
+`log` prints snapshots in reverse chronological order. Use `-n <count>` to show only the most recent snapshots. Use `--grep "<query>"` to filter snapshots case-insensitively by message text or snapshot ID. Both flags can be combined.
 
 Restore a snapshot:
 
@@ -161,7 +170,36 @@ drafty drop 2 -y
 drafty gc
 ```
 
-Amend updates only the latest snapshot. Drop asks for confirmation unless `-y` is supplied and updates the latest snapshot ID if the dropped snapshot was latest. Garbage collection removes object blobs that are no longer referenced by any snapshot.
+Amend updates only the latest snapshot. Drop asks for confirmation unless `-y` is supplied and updates the latest snapshot ID if the dropped snapshot was latest. Garbage collection removes object blobs that are no longer referenced by any timeline.
+
+Create and switch timelines:
+
+```bash
+drafty split experiment
+drafty switch main
+drafty timelines
+```
+
+`split` copies the current timeline's history into a new timeline, marks it active, and leaves the working tree untouched. `switch` saves dirty tracked files in an automatic safety snapshot, activates another timeline, and restores that timeline's latest snapshot. `timelines` lists every timeline and marks the active one with `*`.
+
+Export a snapshot:
+
+```bash
+drafty export release.zip
+drafty export 2 release-2.zip
+```
+
+With one argument, `export` packages the latest snapshot. With two arguments, it packages the requested snapshot ID. The zip archive contains only tracked files at their saved paths and permissions; `.drafty/` metadata and ignored files are excluded, and the working directory is left untouched.
+
+Generate shell completion:
+
+```bash
+drafty completion bash
+drafty completion zsh
+drafty completion powershell
+```
+
+The completion script is printed to stdout and covers all drafty subcommands and common flags.
 
 Update drafty:
 
@@ -186,6 +224,9 @@ drafty update --check
 | `drafty diff <id1> <id2>` | Compare two snapshots directly. |
 | `drafty diff --no-color [file or id...]` | Disable colored diff output. |
 | `drafty log` | Print snapshot history in reverse chronological order. |
+| `drafty log -n <count>` | Limit output to the most recent snapshots. |
+| `drafty log --grep "<query>"` | Filter snapshots case-insensitively by message or ID. |
+| `drafty log --grep "<query>" -n <count>` | Search and limit history together. |
 | `drafty go <id>` | Restore a snapshot and save dirty tracked files in an automatic safety snapshot first. |
 | `drafty undo` | Discard unsaved changes and restore the latest snapshot after confirmation. |
 | `drafty undo -y` | Restore the latest snapshot without confirmation. |
@@ -193,7 +234,14 @@ drafty update --check
 | `drafty amend -m "msg"` | Replace the message of the latest snapshot. |
 | `drafty drop <id>` | Remove a snapshot after confirmation. |
 | `drafty drop <id> -y` | Remove a snapshot without confirmation. |
-| `drafty gc` | Remove unreferenced object blobs. |
+| `drafty split <name>` | Branch a new timeline from the current snapshot and activate it. |
+| `drafty switch <name>` | Save dirty files and restore another timeline. |
+| `drafty timelines` | List timelines and mark the active one. |
+| `drafty export [<id>] <output.zip>` | Export a snapshot as a clean zip archive. |
+| `drafty completion bash` | Print bash completion script. |
+| `drafty completion zsh` | Print zsh completion script. |
+| `drafty completion powershell` | Print PowerShell completion script. |
+| `drafty gc` | Remove object blobs not referenced by any timeline. |
 | `drafty update` | Download, verify, and install the latest release. |
 | `drafty update --check` | Report whether a newer release is available without downloading it. |
 | `drafty version` | Print the installed drafty version. |
@@ -202,7 +250,7 @@ drafty update --check
 
 Breeze manages typed environment values, validates them before launch, encrypts schema-marked secrets, and injects decrypted values into child processes without writing plaintext to disk. Its configuration and commands work nearly identically with Git, Drafty, and other version control tools.
 
-When Git is available, Breeze automatically layers `.breeze.<branch>` over `.breeze`; slashes in branch names become hyphens in the override filename. Set `BREEZE_WORKSPACE` to select an explicit workspace; it takes precedence over the current Git branch and also provides workspace overrides in Drafty-only or non-Git projects.
+Breeze chooses the active workspace in this order: `--workspace`/`-w`, `BREEZE_WORKSPACE`, the active Drafty timeline, the current Git branch, and finally the base `.breeze` file. In Drafty repositories, `drafty switch staging` therefore layers `.breeze.staging` over `.breeze` automatically. In Git repositories, `.breeze.<branch>` is layered over `.breeze`; slashes in branch names become hyphens in the override filename.
 
 By default, Git ignores `.breeze`, workspace override files, and `.breeze.key`. `.breeze.schema` and `.breeze.example` remain trackable, so share the schema and safe example values without publishing local secrets.
 
@@ -234,6 +282,25 @@ NODE_ENV: "dev" | "staging" | "prod" = "dev"
 
 `breeze check` validates the merged base and workspace configuration, accepts defaults for missing declarations without changing `.breeze`, and reports missing required keys, invalid values, and keys not declared in the schema.
 
+Adopt an existing `.env` file with automatic type inference:
+
+```bash
+breeze import
+breeze import .env.local
+breeze import .env --encrypt
+```
+
+`import` infers `int`, `bool`, `url`, and `string` types, treats keys containing `KEY`, `SECRET`, `TOKEN`, or `PASSWORD` as secrets, writes `.breeze` and `.breeze.schema`, and marks empty values optional. With `--encrypt`, secrets are encrypted immediately and a `.breeze.key` is generated when needed. Existing files are protected unless `--force` is supplied.
+
+Set and inspect single values without editing the configuration by hand:
+
+```bash
+breeze set API_TOKEN=new-token
+breeze get API_TOKEN
+```
+
+`set` updates the most specific workspace file that already defines the key, or `.breeze` for a new key. Secret values are encrypted automatically when a master key is available. `get` decrypts a secret in memory and prints the plaintext without changing the file.
+
 Generate a local AES-256 master key, encrypt only values declared as `secret`, and decrypt them when needed:
 
 ```bash
@@ -243,6 +310,24 @@ breeze decrypt
 ```
 
 `.breeze.key` is added to `.gitignore` and, when present, `.drafty/.draftignore`. Keep a secure backup of this key; encrypted values cannot be recovered without it. Set `BREEZE_MASTER_KEY` to a 64-character hexadecimal or base64-encoded 32-byte key to use an externally managed key instead of `.breeze.key`.
+
+Rotate the master key and re-encrypt every secret across `.breeze` and `.breeze.*`:
+
+```bash
+breeze rotate-key
+```
+
+`rotate-key` generates a new 32-byte `.breeze.key`, decrypts each encrypted value with the old key, and re-encrypts it with the new key. Unset `BREEZE_MASTER_KEY` before rotating a file-based key.
+
+Generate typed environment bindings from `.breeze.schema`:
+
+```bash
+breeze codegen --lang ts --out env.ts
+breeze codegen --lang go --package config --out config.go
+breeze codegen --lang py --out env_config.py
+```
+
+The TypeScript output provides a typed `EnvConfig` interface and `loadEnv` helper, the Go output provides a `Config` struct with `string`, `int`, `bool`, and `*url.URL` fields, and the Python output provides a `TypedDict` plus a `load_env` function. Without `--out`, generated code is printed to stdout.
 
 Run a child application with validated values from `.breeze`:
 
@@ -260,6 +345,14 @@ breeze scan
 
 In Git repositories, `scan` inspects staged Breeze configuration files, including files explicitly added despite ignore rules, and rejects plaintext values declared as `secret`, as well as a `.breeze.key` tracked in the index. Drafty has no staging area and snapshots directly from the working directory, so Breeze scans the workspace's `.breeze` files and verifies that `.breeze.key` is excluded by `.drafty/.draftignore`. This repository-root detection and automatic Drafty ignore integration make Breeze safer to use with Drafty while keeping its normal configuration workflow compatible with other version control tools.
 
+Generate shell completion for all Breeze commands and flags:
+
+```bash
+breeze completion bash
+breeze completion zsh
+breeze completion powershell
+```
+
 Use `breeze --help` for command usage and `breeze --version` to print the Breeze version.
 
 ## Repository Layout
@@ -268,16 +361,19 @@ Use `breeze --help` for command usage and `breeze --version` to print the Breeze
 .drafty/
   .draftignore
   config.json
-  history.json
+  timelines/
+    main.json
   snapshots/
   objects/
 ```
 
-- `config.json` contains the latest snapshot ID.
-- `history.json` contains snapshot history.
+- `config.json` contains the active timeline and its latest snapshot ID.
+- `timelines/` contains one history file per timeline.
 - `snapshots/` contains one JSON manifest per snapshot.
 - `objects/` contains files addressed by their SHA-256 hashes.
 - `.draftignore` defines files and directories excluded from snapshots.
+
+Repositories created before timelines were introduced are migrated automatically: `history.json` becomes `timelines/main.json`, and `config.json` gains `"current_timeline": "main"`.
 
 `.drafty/` and `.git/` are always excluded. `.drafty/.draftignore` is created during initialization.
 

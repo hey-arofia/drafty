@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	Version           = "v1.2.0"
+	Version           = "v1.3.0"
 	updateRepo        = "hey-arofia/drafty"
 	updateUserAgent   = "drafty"
 	checksumAssetName = "checksums.txt"

@@ -177,8 +177,13 @@ func createSnapshotPaths(message string, force bool, paths []string) (Snapshot, 
 		}
 	}
 
+	nextID, err := nextSnapshotID()
+	if err != nil {
+		return entry, err
+	}
+
 	entry = Snapshot{
-		ID:        cfg.LatestID + 1,
+		ID:        nextID,
 		Message:   message,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 		Files:     entries,

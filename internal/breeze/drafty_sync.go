@@ -22,7 +22,16 @@ type workspaceContext struct {
 	drafty        bool
 }
 
+type workspaceSelection struct {
+	name     string
+	explicit bool
+}
+
 func resolveWorkspace() (workspaceContext, error) {
+	return resolveWorkspaceWith(workspaceSelection{})
+}
+
+func resolveWorkspaceWith(selection workspaceSelection) (workspaceContext, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return workspaceContext{}, fmt.Errorf("getting current directory: %w", err)
@@ -41,30 +50,38 @@ func resolveWorkspace() (workspaceContext, error) {
 	if err != nil {
 		return workspaceContext{}, err
 	}
-	gitBranch := ""
 	if hasGit {
-		gitBranch, err = findGitBranch(gitRoot)
-		if err != nil {
-			return workspaceContext{}, err
-		}
 		if !workspace.drafty {
 			workspace.root = gitRoot
-		} else if samePath(workspace.root, gitRoot) {
 			workspace.gitRoot = gitRoot
-		}
-		if !workspace.drafty {
+		} else if samePath(workspace.root, gitRoot) {
 			workspace.gitRoot = gitRoot
 		}
 	} else if !workspace.drafty {
 		workspace.root = findBreezeRoot(cwd)
 	}
 
-	if workspaceName, exists := os.LookupEnv("BREEZE_WORKSPACE"); exists {
-		workspace.workspaceName, err = validateWorkspaceName(workspaceName)
+	if selection.explicit {
+		workspace.workspaceName, err = validateWorkspaceName(selection.name)
 		if err != nil {
 			return workspaceContext{}, err
 		}
-	} else if gitBranch != "" {
+	} else if name, exists := os.LookupEnv("BREEZE_WORKSPACE"); exists {
+		workspace.workspaceName, err = validateWorkspaceName(name)
+		if err != nil {
+			return workspaceContext{}, err
+		}
+	} else if workspace.drafty {
+		timeline, timelineErr := vcs.CurrentTimelineAt(workspace.root)
+		if timelineErr != nil {
+			return workspaceContext{}, fmt.Errorf("detecting active Drafty timeline: %w", timelineErr)
+		}
+		workspace.workspaceName = timeline
+	} else if hasGit {
+		gitBranch, branchErr := findGitBranch(gitRoot)
+		if branchErr != nil {
+			return workspaceContext{}, branchErr
+		}
 		workspace.workspaceName = normalizeBranchName(gitBranch)
 	}
 

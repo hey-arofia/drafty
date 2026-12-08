@@ -47,13 +47,16 @@ func createRepo() error {
 	if err := os.MkdirAll(filepath.Join(draftyDir, "snapshots"), 0o755); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Join(draftyDir, timelinesIn), 0o755); err != nil {
+		return err
+	}
 
 	files := []struct {
 		name    string
 		content string
 	}{
-		{"config.json", "{\n  \"latest_id\": 0\n}\n"},
-		{"history.json", "[]\n"},
+		{"config.json", "{\n  \"latest_id\": 0,\n  \"current_timeline\": \"main\"\n}\n"},
+		{filepath.Join(timelinesIn, "main.json"), "[]\n"},
 		{".draftignore", draftyIgnoreDefaults},
 	}
 

@@ -12,13 +12,13 @@ import (
 	"syscall"
 )
 
-func runCommand(args []string) int {
+func runCommand(args []string, selection workspaceSelection) int {
 	if len(args) < 2 || args[0] != "--" || args[1] == "" {
 		fmt.Fprintln(os.Stderr, "Usage: breeze run -- <command> [args...]")
 		return 2
 	}
 
-	workspace, err := resolveWorkspace()
+	workspace, err := resolveWorkspaceWith(selection)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "breeze run failed: %v\n", err)
 		return 1

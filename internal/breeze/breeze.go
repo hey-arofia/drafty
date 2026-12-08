@@ -6,10 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 const maskedValue = "********"
-const Version = "v1.0.0"
+const Version = "v1.1.0"
 
 const starterBreeze = `APP_ENV = development
 `
@@ -18,108 +19,201 @@ const starterSchema = `APP_ENV: string
 `
 
 func Run(args []string) int {
-	if len(args) > 0 && args[0] == "run" {
-		return runCommand(args[1:])
+	selection, rest, err := splitGlobalArgs(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "breeze: %v\n", err)
+		return 2
 	}
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "help") {
+	if len(rest) == 0 {
+		printHelp(os.Stdout)
+		return 2
+	}
+
+	command := rest[0]
+	commandArgs := rest[1:]
+
+	switch command {
+	case "-h", "--help", "help":
+		if len(commandArgs) > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", commandArgs[0])
+			return 2
+		}
 		printHelp(os.Stdout)
 		return 0
-	}
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v" || args[0] == "version") {
+	case "-v", "--version", "version":
+		if len(commandArgs) > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", commandArgs[0])
+			return 2
+		}
 		fmt.Printf("breeze %s\n", Version)
 		return 0
+	case "run":
+		return runCommand(commandArgs, selection)
+	case "completion":
+		return runCompletion(commandArgs)
 	}
-	if len(args) == 0 {
-		printHelp(os.Stdout)
-		return 2
-	}
-	if len(args) != 1 {
-		printHelp(os.Stdout)
-		return 2
-	}
-	switch args[0] {
-	case "init", "list", "check", "keygen", "encrypt", "decrypt", "scan":
-	default:
-		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", args[0])
+
+	if !isWorkspaceCommand(command) {
+		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", command)
 		return 2
 	}
 
-	workspace, err := resolveWorkspace()
+	workspace, err := resolveWorkspaceWith(selection)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "breeze %s failed: %v\n", args[0], err)
+		fmt.Fprintf(os.Stderr, "breeze %s failed: %v\n", command, err)
 		return 1
 	}
+	return runWorkspaceCommand(workspace, command, commandArgs)
+}
 
-	var changed int
-	switch args[0] {
+func runWorkspaceCommand(workspace workspaceContext, command string, args []string) int {
+	switch command {
+	case "import":
+		return runImport(workspace, args)
+	case "set":
+		return runSet(workspace, args)
+	case "get":
+		return runGet(workspace, args)
+	case "codegen":
+		return runCodegen(workspace, args)
+	case "rotate-key":
+		if !requireNoArgs(command, args) {
+			return 2
+		}
+		return runRotateKey(workspace)
+	}
+
+	if !requireNoArgs(command, args) {
+		return 2
+	}
+
+	switch command {
 	case "init":
-		err = initAt(workspace.root)
+		if err := initAt(workspace.root); err != nil {
+			return commandFailure(command, err)
+		}
 	case "list":
-		var values map[string]string
-		values, err = loadWorkspaceValues(workspace)
-		if err == nil {
-			err = listValues(os.Stdout, values)
+		values, err := loadWorkspaceValues(workspace)
+		if err != nil {
+			return commandFailure(command, err)
+		}
+		if err := listValues(os.Stdout, values); err != nil {
+			return commandFailure(command, err)
 		}
 	case "check":
-		var values map[string]string
-		var declarations map[string]declaration
-		values, declarations, err = loadWorkspaceConfig(workspace)
-		if err == nil {
-			err = validateValues(values, declarations)
+		values, declarations, err := loadWorkspaceConfig(workspace)
+		if err != nil {
+			return commandFailure(command, err)
 		}
-	case "keygen":
-		err = KeygenAt(workspace.root)
-	case "encrypt":
-		changed, err = transformWorkspaceSecrets(workspace, true)
-	case "decrypt":
-		changed, err = transformWorkspaceSecrets(workspace, false)
-	case "scan":
-		var count int
-		count, err = scanWorkspace(workspace)
-		changed = count
-		if err == nil && count == 0 {
-			fmt.Println("No staged Breeze configuration files to scan.")
+		if err := validateValues(values, declarations); err != nil {
+			return commandFailure(command, err)
 		}
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "breeze %s failed: %v\n", args[0], err)
-		return 1
-	}
-	switch args[0] {
-	case "check":
 		fmt.Println("Breeze configuration is valid.")
 	case "keygen":
+		if err := KeygenAt(workspace.root); err != nil {
+			return commandFailure(command, err)
+		}
 		if _, exists := os.LookupEnv(masterKeyEnv); exists {
 			fmt.Printf("%s is configured; no local key file was created.\n", masterKeyEnv)
 		} else {
 			fmt.Println("Generated .breeze.key.")
 		}
 	case "encrypt":
+		changed, err := transformWorkspaceSecrets(workspace, true)
+		if err != nil {
+			return commandFailure(command, err)
+		}
 		fmt.Printf("Encrypted %d secret value(s).\n", changed)
 	case "decrypt":
+		changed, err := transformWorkspaceSecrets(workspace, false)
+		if err != nil {
+			return commandFailure(command, err)
+		}
 		fmt.Printf("Decrypted %d secret value(s).\n", changed)
 	case "scan":
-		if changed > 0 {
-			fmt.Printf("Scanned %d Breeze configuration file(s); no plaintext secrets found.\n", changed)
+		count, err := scanWorkspace(workspace)
+		if err != nil {
+			return commandFailure(command, err)
+		}
+		if count == 0 {
+			fmt.Println("No staged Breeze configuration files to scan.")
+		} else {
+			fmt.Printf("Scanned %d Breeze configuration file(s); no plaintext secrets found.\n", count)
 		}
 	}
 	return 0
 }
 
+func isWorkspaceCommand(command string) bool {
+	switch command {
+	case "init", "list", "check", "keygen", "encrypt", "decrypt", "scan",
+		"import", "set", "get", "codegen", "rotate-key":
+		return true
+	}
+	return false
+}
+
+func requireNoArgs(command string, args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	fmt.Fprintf(os.Stderr, "unexpected argument: %s\n", args[0])
+	fmt.Fprintf(os.Stderr, "Usage: breeze %s\n", command)
+	return false
+}
+
+func commandFailure(command string, err error) int {
+	fmt.Fprintf(os.Stderr, "breeze %s failed: %v\n", command, err)
+	return 1
+}
+
+func splitGlobalArgs(args []string) (workspaceSelection, []string, error) {
+	var selection workspaceSelection
+	rest := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			rest = append(rest, args[i:]...)
+			return selection, rest, nil
+		}
+		switch {
+		case arg == "-w" || arg == "--workspace":
+			if i+1 >= len(args) {
+				return workspaceSelection{}, nil, fmt.Errorf("missing value for %s", arg)
+			}
+			i++
+			selection = workspaceSelection{name: args[i], explicit: true}
+		case strings.HasPrefix(arg, "--workspace="):
+			selection = workspaceSelection{name: strings.TrimPrefix(arg, "--workspace="), explicit: true}
+		case strings.HasPrefix(arg, "-w="):
+			selection = workspaceSelection{name: strings.TrimPrefix(arg, "-w="), explicit: true}
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return selection, rest, nil
+}
+
 func printHelp(output io.Writer) {
 	fmt.Fprintln(output, "breeze - Typed environment configuration")
 	fmt.Fprintln(output, "\nUsage:")
-	fmt.Fprintln(output, "  breeze [--help] [--version]")
+	fmt.Fprintln(output, "  breeze [--workspace <name>] [--help] [--version]")
 	fmt.Fprintln(output, "  breeze init")
 	fmt.Fprintln(output, "  breeze list")
 	fmt.Fprintln(output, "  breeze check")
 	fmt.Fprintln(output, "  breeze keygen")
 	fmt.Fprintln(output, "  breeze encrypt")
 	fmt.Fprintln(output, "  breeze decrypt")
-	fmt.Fprintln(output, "  breeze run -- <command> [args...]")
 	fmt.Fprintln(output, "  breeze scan")
-	fmt.Fprintln(output, "\nSet BREEZE_WORKSPACE to load .breeze.<name> over .breeze.")
-	fmt.Fprintln(output, "Git branches are used as the workspace name when BREEZE_WORKSPACE is unset.")
+	fmt.Fprintln(output, "  breeze run -- <command> [args...]")
+	fmt.Fprintln(output, "  breeze import [file] [--encrypt] [--force]")
+	fmt.Fprintln(output, "  breeze set KEY=value")
+	fmt.Fprintln(output, "  breeze get KEY")
+	fmt.Fprintln(output, "  breeze codegen --lang <ts|go|py> [--out <path>]")
+	fmt.Fprintln(output, "  breeze rotate-key")
+	fmt.Fprintln(output, "  breeze completion <bash|zsh|powershell>")
+	fmt.Fprintln(output, "\nWorkspace precedence: --workspace, BREEZE_WORKSPACE, active Drafty timeline, Git branch, base .breeze.")
+	fmt.Fprintln(output, "Set BREEZE_WORKSPACE to load .breeze.<name> over .breeze.")
 }
 
 func Init() error {

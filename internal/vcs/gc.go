@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 )
 
 const gcUsage = "Usage: drafty gc"
@@ -65,30 +63,24 @@ func runGC(args []string) int {
 func referencedHashes() (map[string]bool, error) {
 	referenced := map[string]bool{}
 
-	entries, err := os.ReadDir(filepath.Join(draftyDir, snapshotsIn))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return referenced, nil
-		}
+	if err := ensureTimelineStorage(); err != nil {
 		return nil, err
 	}
 
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
+	names, err := listTimelines()
+	if err != nil {
+		return nil, err
+	}
 
-		id, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json"))
-		if err != nil {
-			continue
-		}
-
-		manifest, err := loadSnapshotManifest(id)
+	for _, name := range names {
+		history, err := loadTimelineHistory(name)
 		if err != nil {
 			return nil, err
 		}
-		for _, file := range manifest.Files {
-			referenced[file.Hash] = true
+		for _, snapshot := range history {
+			for _, file := range snapshot.Files {
+				referenced[file.Hash] = true
+			}
 		}
 	}
 

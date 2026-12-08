@@ -427,7 +427,7 @@ func appendIgnoreEntry(path string) error {
 	return nil
 }
 
-func writeConfig(path string, values map[string]string) error {
+func renderConfig(values map[string]string) []byte {
 	var content bytes.Buffer
 	keys := make([]string, 0, len(values))
 	for key := range values {
@@ -437,6 +437,11 @@ func writeConfig(path string, values map[string]string) error {
 	for _, key := range keys {
 		fmt.Fprintf(&content, "%s = %s\n", key, formatConfigValue(values[key]))
 	}
+	return content.Bytes()
+}
+
+func writeConfig(path string, values map[string]string) error {
+	content := renderConfig(values)
 
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -450,8 +455,8 @@ func writeConfig(path string, values map[string]string) error {
 		return fmt.Errorf("creating temporary config file: %w", err)
 	}
 	tempPath := temp.Name()
-	n, err := temp.Write(content.Bytes())
-	if err != nil || n != content.Len() {
+	n, err := temp.Write(content)
+	if err != nil || n != len(content) {
 		if err == nil {
 			err = io.ErrShortWrite
 		}

@@ -14,7 +14,8 @@ import (
 )
 
 type Config struct {
-	LatestID int `json:"latest_id"`
+	LatestID        int    `json:"latest_id"`
+	CurrentTimeline string `json:"current_timeline"`
 }
 
 type FileEntry struct {
@@ -35,6 +36,7 @@ const (
 	gitDir      = ".git"
 	snapshotsIn = "snapshots"
 	objectsIn   = "objects"
+	timelinesIn = "timelines"
 )
 
 var ErrNoRepo = errors.New("no drafty repository found in this or any parent folder, run drafty init first")
@@ -69,10 +71,6 @@ func EnterRepo() error {
 
 func configPath() string {
 	return filepath.Join(draftyDir, "config.json")
-}
-
-func historyPath() string {
-	return filepath.Join(draftyDir, "history.json")
 }
 
 func snapshotPath(id int) string {
@@ -162,10 +160,16 @@ func loadConfig() (Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("reading config.json: %w", err)
 	}
+	if cfg.CurrentTimeline == "" {
+		cfg.CurrentTimeline = "main"
+	}
 	return cfg, nil
 }
 
 func saveConfig(cfg Config) error {
+	if cfg.CurrentTimeline == "" {
+		cfg.CurrentTimeline = "main"
+	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
@@ -174,29 +178,25 @@ func saveConfig(cfg Config) error {
 }
 
 func loadHistory() ([]Snapshot, error) {
-	data, err := os.ReadFile(historyPath())
+	if err := ensureTimelineStorage(); err != nil {
+		return nil, err
+	}
+	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}
-	var history []Snapshot
-	if err := json.Unmarshal(data, &history); err != nil {
-		return nil, fmt.Errorf("reading history.json: %w", err)
-	}
-	if history == nil {
-		history = []Snapshot{}
-	}
-	return history, nil
+	return loadTimelineHistory(currentTimelineName(cfg))
 }
 
 func saveHistory(history []Snapshot) error {
-	if history == nil {
-		history = []Snapshot{}
+	if err := ensureTimelineStorage(); err != nil {
+		return err
 	}
-	data, err := json.MarshalIndent(history, "", "  ")
+	cfg, err := loadConfig()
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(historyPath(), append(data, '\n'))
+	return saveTimelineHistory(currentTimelineName(cfg), history)
 }
 
 func writeFileAtomic(p string, data []byte) error {

@@ -85,9 +85,16 @@ func runDrop(args []string) int {
 		return 1
 	}
 
-	if err := os.Remove(snapshotPath(id)); err != nil && !os.IsNotExist(err) {
+	keepManifest, err := snapshotReferencedByOtherTimeline(id, currentTimelineName(cfg))
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "drafty drop failed: %v\n", err)
 		return 1
+	}
+	if !keepManifest {
+		if err := os.Remove(snapshotPath(id)); err != nil && !os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "drafty drop failed: %v\n", err)
+			return 1
+		}
 	}
 
 	if cfg.LatestID == id {
