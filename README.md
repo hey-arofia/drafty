@@ -1,4 +1,4 @@
-<h1 align="center">Drafty</h1>
+<h1 align="center">Drafty Tools</h1>
 
 <p align="center"><a href="#drafty-version-control">Drafty Version Control</a> | <a href="#breeze-for-drafty">Breeze Environment Manager</a></p>
 
